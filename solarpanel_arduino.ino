@@ -1,6 +1,9 @@
 // 1-DOF Solar Tracker: Elegoo Nano + SparkFun TB6612FNG + Dual LDRs
+// Slope-based occlusion hold + CSV telemetry logging
+//Author: Leo Li
+//Dec 2, 2026
 
-const int LDR_LEFT = A1;   // Left LDR voltage divider midpoint
+const int LDR_LEFT  = A1;  // Left LDR voltage divider midpoint
 const int LDR_RIGHT = A2;  // Right LDR voltage divider midpoint
 
 // TB6612FNG Channel A pins
@@ -8,32 +11,25 @@ const int AIN1 = 4;  // Direction pin 1
 const int AIN2 = 5;  // Direction pin 2
 const int PWMA = 6;  // PWM speed pin
 
-float Kc = 0.8;    // Proportional gain (tune up/down during testing)
+// Motor and Closed-Loop Tracking Parameters
+float Kc = 0.8;    // Proportional gain (kept for reference)
 int minPwm = 70;   // Minimum PWM to overcome gearbox friction/stiction
 int maxPwm = 220;  // Maximum PWM cap for smooth tracking
 
 int deadband = 90;  // ADC difference threshold to hold position without jitter
-int slowPwm = 55;
+int slowPwm  = 55;  // Fixed slow PWM duty cycle used for motor drive
 
-// Transient occlusion
-const int dipThreshold = 45;                // Sudden drop in (L + R) over one loop to flag shadow
-const int minTotalLight = 120;              //Minimum combined (L + R) for confident tracking
-const unsigned long holdDurationMs = 1200;  // Hold position for 1.2 s during brief dip
+// Slope-based occlusion hold parameters (20 ms sample period)
+const int steepDropThreshold = 45;      // Steep negative drop in (L + R) per loop to enter hold
+const int flatSlopeThreshold = 12;      // Max |slope| per loop considered "less steep" / settled
+const int calmSamplesNeeded  = 5;       // Consecutive calm samples (~100 ms) to release hold
+const unsigned long maxHoldMs = 3000;   // Safety cap (ms) so hold never gets stuck
 
+bool occlusionHold = false;
+int calmCount = 0;
 int prevSumLight = -1;
-unsigned long holdUntilMs = 0;
-
-// Slope based hold
-// const int steepDropThreshold = 45;  // Steep negative drop per 20 ms loop to enter hold
-// const int flatSlopeThreshold = 12;  // Max |slope| per 20 ms loop considered "less steep"
-// const int calmSamplesNeeded  = 5;   // Consecutive calm samples needed to resume tracking
-// const unsigned long maxHoldMs = 3000; // Safety cap (ms) so hold never gets stuck
-
-// bool occlusionHold = false;
-// int calmCount = 0;
-// int prevSumLight = -1;
-// unsigned long holdStartMs = 0;
-// int pwmApplied = 0;
+unsigned long holdStartMs = 0;
+int pwmApplied = 0;
 
 void setup() {
   pinMode(AIN1, OUTPUT);
@@ -45,26 +41,47 @@ void setup() {
 }
 
 void loop() {
-  int leftVal = analogRead(LDR_LEFT) + 200;
+  unsigned long now = millis();
+
+  //Compute differential tracking error and total ambient illumination
+  int leftVal  = analogRead(LDR_LEFT) + 200;
   int rightVal = analogRead(LDR_RIGHT);
-  int err = leftVal - rightVal;
+  int err      = leftVal - rightVal;
   int sumLight = leftVal + rightVal;
 
-  unsigned long now = millis();
-  
+  // Enter hold if total light drops sharply (e.g., hand wave, bird, or branch shadow)
+  int slope = 0;
   if (prevSumLight >= 0) {
-    int deltaSum = sumLight - prevSumLight;
+    slope = sumLight - prevSumLight; // Rate of change in total light (ADC counts / 20 ms)
 
-    if (deltaSum <= -dipThreshold || sumLight < minTotalLight) {
-      holdUntilMs = now + holdDurationMs;
+    if (!occlusionHold) {
+      if (slope <= -steepDropThreshold) {
+        occlusionHold = true;
+        calmCount = 0;
+        holdStartMs = now;
+      }
+    } else {
+      // Remain in hold until light intensity stabilizes (slope flattens) or safety timeout hits
+      bool timedOut = (now - holdStartMs) >= maxHoldMs;
+      if (abs(slope) <= flatSlopeThreshold) {
+        calmCount++;
+        if (calmCount >= calmSamplesNeeded || timedOut) {
+          occlusionHold = false;
+          calmCount = 0;
+        }
+      } else {
+        // Light is still changing rapidly (e.g., shadow exiting); reset calm counter
+        calmCount = 0;
+        if (timedOut) {
+          occlusionHold = false;
+        }
+      }
     }
   }
-
-  bool isOccluded = (now < holdUntilMs);
   prevSumLight = sumLight;
 
-  if (isOccluded || abs(err) <= deadband) {
-    // Short brake / hold when light is balanced within deadband
+  // Closed-loop motor actuation: freeze during occlusion or inside +/-90 deadband
+  if (occlusionHold || abs(err) <= deadband) {
     stopMotor();
   } else {
     if (err > 0) {
@@ -79,23 +96,11 @@ void loop() {
       digitalWrite(AIN2, HIGH);
     }
 
-    int pwmCmd = (int)(Kc * abs(err));
-    int pwmOut = constrain(pwmCmd, minPwm, maxPwm);
-    analogWrite(PWMA, slowPwm);
+    pwmApplied = slowPwm;
+    analogWrite(PWMA, pwmApplied);
   }
 
-  //for debug purposes
-  // Serial.print("L: ");
-  // Serial.print(leftVal);
-  // Serial.print(" | R: ");
-  // Serial.print(rightVal);
-  // Serial.print(" | Err: ");
-  // Serial.println(err);
-  // Serial.print(sumLight);
-  // Serial.print(" | Hold: ");
-  // Serial.println(isOccluded ? "YES" : "NO");
-
-  // CSV format: time_ms,L,R,err,sumLight,hold,pwm
+  // CSV format: time_ms,L,R,err,sumLight,slope,hold,pwm
   Serial.print(now);
   Serial.print(",");
   Serial.print(leftVal);
@@ -106,16 +111,20 @@ void loop() {
   Serial.print(",");
   Serial.print(sumLight);
   Serial.print(",");
-  Serial.print(isOccluded ? 1 : 0);
+  Serial.print(slope);
   Serial.print(",");
-  Serial.println(slowPwm);
+  Serial.print(occlusionHold ? 1 : 0);
+  Serial.print(",");
+  Serial.println(pwmApplied);
 
+  // Maintain ~50 Hz (20 ms) discrete-time sampling period
   delay(20);
 }
 
 void stopMotor() {
-  // Short brake on TB6612FNG (both inputs HIGH or both LOW; both LOW is coast/stop)
+  // Coast/stop on TB6612FNG
   digitalWrite(AIN1, LOW);
   digitalWrite(AIN2, LOW);
   analogWrite(PWMA, 0);
+  pwmApplied = 0;
 }
