@@ -72,8 +72,9 @@ L        = data(:, 2);
 R        = data(:, 3);
 err      = data(:, 4);
 sumLight = data(:, 5);
-holdFlag = data(:, 6);
-pwm      = data(:, 7);
+slope    = data(:, 6);
+holdFlag = data(:, 7);
+pwm      = data(:, 8);
 
 figure('Name', 'Experimental 1-DOF Solar Tracker Response');
 
@@ -88,14 +89,16 @@ title('Experimental Tracking Error vs. Time');
 
 subplot(2, 1, 2);
 yyaxis left;
-plot(t_s, sumLight, 'LineWidth', 1.5);
-ylabel('Combined Light L + R');
+plot(t_s, sumLight, 'LineWidth', 1.5); hold on;
+plot(t_s, slope, 'LineWidth', 1.2);
+ylabel('Sum Light / Slope (ADC)');
+legend('sumLight (L + R)', 'slope (\Delta Sum)', 'Location', 'best');
+
 yyaxis right;
 stairs(t_s, holdFlag, 'LineWidth', 1.5);
 ylim([-0.2, 1.3]);
 ylabel('Occlusion Hold (1 = Active)');
 grid on;
 xlabel('Time (s)');
-title('Total Light & Transient Occlusion Hold');
-
+title('Combined Light, Slope, and Occlusion Hold');
 
