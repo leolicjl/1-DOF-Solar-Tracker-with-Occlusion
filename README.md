@@ -26,3 +26,29 @@ This project implements a **1-DOF closed-loop solar tracker** designed for a Sig
 1. Open MATLAB and set the current folder to your project's MATLAB/Simulink directory.
 2. Run your continuous-time transfer function / Simulink model to generate simulated step and gain-sweep responses.
 3. Run your plotting script with `tracker_data.csv` to inspect tracking error against the `±90` deadband, combined light `L + R`, and `hold` state over time.
+
+## Bill of Materials
+
+| Component | Qty | Specification / Notes | Role in Tracker |
+| :--- | :---: | :--- | :--- |
+| **Microcontroller** | 1 | Elegoo Nano (ATmega328P, 5 V logic, USB serial) | Closed-loop control, slope occlusion hold, CSV telemetry |
+| **Motor Driver** | 1 | SparkFun TB6612FNG dual H-bridge driver | Bidirectional drive and PWM speed control on Channel A |
+| **Geared DC Motor** | 1 | GA12-N20 6V 70 RPM gearmotor (~86 Ω winding resistance) | 1-DOF azimuth rotation of panel and sensor mount |
+| **Solar Panel** | 1 | ~10 g, 60 × 60 mm mini solar panel | Rotating payload driven by the gearmotor |
+| **Photoresistors (LDRs)** | 2 | GL5528 light-dependent resistors | Left and right differential light sensing |
+| **Pull-Down Resistors** | 2 | 10 kΩ fixed resistors | Voltage dividers feeding `A1` and `A2` |
+| **Frame & Baffle** | 1 set | Trimmed popsicle sticks + opaque center divider | Lightweight rotating mount, base, and shadow/angle divider |
+| **Breadboard & Jumpers** | 1 set | Solderless breadboard + jumper/stranded leads | Isolated divider wiring and slack-loop panel leads |
+| **Power Supply** | 1 | 6 V DC motor supply (plus USB 5 V from PC/Nano) | Drives GA12-N20 motor via TB6612FNG |
+
+## Pinout & Wiring
+
+| Elegoo Nano Pin | Connected To | Signal / Direction | Notes |
+| :--- | :--- | :--- | :--- |
+| `A1` | Left LDR voltage divider midpoint | Analog Input (`0–1023` ADC) | Between 5 V/top LDR leg and 10 kΩ pull-down to `GND` |
+| `A2` | Right LDR voltage divider midpoint | Analog Input (`0–1023` ADC) | Isolated divider row/column; calibrated with `- 20` offset |
+| `D4` | TB6612FNG `AIN1` | Digital Output | Channel A direction control |
+| `D5` | TB6612FNG `AIN2` | Digital Output | Channel A direction control |
+| `D6` | TB6612FNG `PWMA` | Hardware PWM Output | Controls motor speed (`slowPwm`) |
+| `GND` | TB6612FNG `GND`, 6 V supply `GND`, LDR pull-downs | Common Ground | Required reference across logic, sensors, and motor driver |
+| `USB / 5V` | Host PC / Nano 5 V rail | Power & Serial (`9600` baud) | Powers Nano/LDR dividers and streams CSV telemetry |
