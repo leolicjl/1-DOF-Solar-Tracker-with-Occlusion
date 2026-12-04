@@ -30,7 +30,7 @@ This project implements a **1-DOF closed-loop solar tracker** designed for my EL
 ![Closed-Loop Step Response](media/closed_loop_step_response_graph.jpg)
 
 ### Experimental Tracking & Transient Occlusion Response
-![Experimental Solar Tracker Response](media/solar_tracker_response_graph_final.jpg)
+![Experimental Solar Tracker Response](media/solar_tracker_response_final.jpg)
 
 > **Demo Video:** Located in `media/`.
 
